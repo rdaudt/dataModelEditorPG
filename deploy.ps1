@@ -14,6 +14,9 @@
 .PARAMETER WorkDir
   Local clone path for the Space repo (default: ./.hf-space).
 
+.PARAMETER ForcePush
+  If set, push with --force-with-lease (useful if remote advanced or local clone diverged).
+
 .NOTES
   - This script temporarily injects the token into the remote URL for pushing, then resets it to a safe URL.
   - Ensure your Vite base is set to './' for static hosting.
@@ -29,7 +32,9 @@ param(
 
   [string]$WorkDir = (Join-Path -Path $PSScriptRoot -ChildPath '.hf-space'),
 
-  [switch]$SkipBuild
+  [switch]$SkipBuild,
+
+  [switch]$ForcePush
 )
 
 # Use a forgiving mode to avoid formatting/property issues in some environments
@@ -127,9 +132,16 @@ try {
     if ($LASTEXITCODE -ne 0) { $syncOk = $false }
   }
   if (-not $syncOk) {
-    Write-Warn "Remote branch not found or fetch failed; starting fresh on '$Branch'"
-    & git checkout -B $Branch
-    if ($LASTEXITCODE -ne 0) { throw "Failed to create branch '$Branch'" }
+    Write-Warn "Remote sync/checkout failed (likely conflicts). Re-cloning Space repo..."
+    popd | Out-Null
+    try { Remove-Item -Recurse -Force -LiteralPath $WorkDir } catch { Write-Warn "Failed removing '$WorkDir' on first try: $_" }
+    Write-Info "Cloning Space repo to '$WorkDir'..."
+    git clone $safeRepoUrl $WorkDir
+    pushd $WorkDir | Out-Null
+    & git fetch origin $Branch
+    & git checkout -B $Branch origin/$Branch 2>$null
+    if ($LASTEXITCODE -ne 0) { & git checkout -B $Branch }
+    & git reset --hard origin/$Branch 2>$null | Out-Null
   }
 
   # 4) Clean everything except .git
@@ -178,12 +190,17 @@ pinned: false
   # 7) Push using tokened remote URL, then reset to safe URL
   Write-Info 'Pushing to Hugging Face Space...'
   git remote set-url origin $authRepoUrl
-  git push origin $Branch
+  if ($ForcePush) {
+    Write-Warn 'Force-pushing with --force-with-lease (per -ForcePush)'
+    git push --force-with-lease origin $Branch
+  } else {
+    git push origin $Branch
+  }
   git remote set-url origin $safeRepoUrl
-
-  Write-Host "
-Deploy complete. Visit: https://huggingface.co/spaces/$Space
-" -ForegroundColor Green
+  if ($LASTEXITCODE -ne 0) {
+    throw 'Push to Hugging Face Space failed (non fast-forward or other error).'
+  }
+  Write-Host "`nDeploy complete. Visit: https://huggingface.co/spaces/$Space`n" -ForegroundColor Green
 } finally {
   popd | Out-Null
 }

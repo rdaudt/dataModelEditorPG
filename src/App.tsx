@@ -694,7 +694,7 @@ function Toolbar({ dialect, setDialect, onLoadSample, setSql, onParse, onLayout,
         Auto Layout
       </button>
       <button className="px-3 py-2 rounded-xl bg-emerald-600 text-white hover:bg-emerald-500" onClick={onRunTests}>
-        Run Self Tests
+        Run Self Test
       </button>
       <div className="h-6 w-px bg-slate-200 mx-1" />
       <div className="flex items-center gap-2">
